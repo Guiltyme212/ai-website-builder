@@ -1,0 +1,462 @@
+{
+  "name": "LeadPilot Website Builder",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": { "item": [{ "mode": "everyMinute" }] },
+        "documentId": {
+          "__rl": true,
+          "value": "1OzWg8ofzCUvXpuqPNklItCCeCLM97G6Lqq1TMpFU9-0",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Sheet2",
+          "mode": "name"
+        },
+        "event": "rowUpdate",
+        "options": { "columnsToWatch": ["Status"] }
+      },
+      "id": "node-01-sheet-trigger",
+      "name": "Row Updated in Sheet",
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [0, 300],
+      "credentials": {
+        "googleSheetsTriggerOAuth2Api": { "id": "Or4fUmPGmZBC6w3Z", "name": "Google Sheets Trigger account" }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "cond-status-go",
+              "leftValue": "={{ $json['Status'] }}",
+              "rightValue": "Go",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-02-filter-go",
+      "name": "Filter: Status = Go",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [280, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "cond-email-invalid",
+              "leftValue": "={{ $json['Email status'] }}",
+              "rightValue": "INVALID",
+              "operator": { "type": "string", "operation": "notEquals" }
+            },
+            {
+              "id": "cond-email-blacklisted",
+              "leftValue": "={{ $json['Email status'] }}",
+              "rightValue": "BLACKLISTED",
+              "operator": { "type": "string", "operation": "notEquals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-03-check-email",
+      "name": "Email Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "value": "1OzWg8ofzCUvXpuqPNklItCCeCLM97G6Lqq1TMpFU9-0", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Sheet2", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": { "Status": "Skipped - invalid email", "specialization": "={{ $json['specialization'] }}" },
+          "matchingColumns": ["specialization"],
+          "schema": [
+            { "id": "Status", "displayName": "Status", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "specialization", "displayName": "specialization", "required": false, "defaultMatch": true, "display": true, "type": "string", "canBeUsedToMatch": true }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-05b-skip-email",
+      "name": "Mark: Skipped",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1100, 500],
+      "credentials": {
+        "googleSheetsOAuth2Api": { "id": "7iTbVnNCOZlE1cJZ", "name": "Google Sheets account 2" }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const row = $input.item.json;\n\n// Helper: find first non-empty value from multiple possible column names\nfunction get(...keys) {\n  for (const k of keys) {\n    const v = row[k];\n    if (v !== undefined && v !== null && v !== '') return String(v);\n  }\n  return '';\n}\n\n// === Core Business Identity ===\nconst specialization = get('specialization', 'Specialization');\nconst name = get('name', 'Name');\nconst profession = get('PRoffesion', 'profession', 'Profession');\nconst subtypes = get('subtypes', 'Subtypes', 'sub_types');\nconst type = get('type', 'Type');\nconst businessName = specialization || name || profession || 'Unknown Business';\n\n// === Website ===\nconst rawWebsite = get('Website', 'website');\nconst websiteUrl = rawWebsite.startsWith('http') ? rawWebsite : (rawWebsite ? 'https://' + rawWebsite : '');\n\n// === Contact ===\nconst email = get('Email', 'email');\nconst emailStatus = get('Email status', 'email_status');\nconst phone = get('phone', 'Phone');\n\n// === Location ===\nconst fullAddress = get('full_address', 'Adress', 'Address', 'address');\nconst street = get('street', 'Street');\nconst city = get('city', 'City');\nconst state = get('state', 'State');\nconst postalCode = get('postal_code', 'Postal code', 'postalCode');\nconst country = get('country', 'Country');\n\n// === Ratings & Reviews ===\nconst rating = get('rating', 'Rating');\nconst reviews = get('reviews', 'Reviews');\nconst reviewsPerScore = get('reviews_per_score');\nconst totalPhotos = get('photos_count');\n\n// === Descriptions ===\nconst siteTitle = get('site_title');\nconst siteDescription = get('site_description', 'website_description');\nconst companyDescription = get('description', 'company_description');\n\n// === Hours ===\nconst workingHours = get('working_hours', 'Working hours');\nconst workingHoursOld = get('working_hours_old_format');\nconst businessStatus = get('business_status');\n\n// === Media ===\nconst photoUrl = get('photo', 'Photo URL');\nconst photoLargeUrl = get('photo_large');\nconst logoUrl = get('logo', 'Logo URL');\n\n// === Social Media ===\nconst facebook = get('facebook', 'Facebook');\nconst instagram = get('instagram', 'Instagram');\nconst twitter = get('twitter', 'Twitter');\nconst linkedin = get('linkedin', 'LinkedIn');\n\n// === Geo ===\nconst latitude = get('latitude', 'lat');\nconst longitude = get('longitude', 'lng');\n\n// === Additional Outscraper Fields ===\nconst verified = get('verified');\nconst offerings = get('about');\nconst ownerName = get('owner_name');\nconst placeId = get('place_id');\nconst siteGenerator = get('site_generator');\n\n// === Netlify Slug ===\nconst slug = businessName\n  .toLowerCase()\n  .normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')\n  .replace(/b\\.?v\\.?/gi, '')\n  .replace(/\\([^)]*\\)/g, '')\n  .replace(/[^a-z0-9]+/g, '-')\n  .replace(/^-+|-+$/g, '')\n  .substring(0, 58);\n\nreturn {\n  json: {\n    businessName,\n    websiteUrl,\n    netlifySlug: slug || 'site-' + Date.now(),\n    specialization,\n    name,\n    profession,\n    subtypes,\n    type,\n    email,\n    emailStatus,\n    phone,\n    fullAddress,\n    street,\n    city,\n    state,\n    postalCode,\n    country,\n    rating,\n    reviews,\n    reviewsPerScore,\n    siteTitle,\n    siteDescription,\n    companyDescription,\n    workingHours,\n    workingHoursOld,\n    businessStatus,\n    photoUrl,\n    photoLargeUrl,\n    logoUrl,\n    facebook,\n    instagram,\n    twitter,\n    linkedin,\n    latitude,\n    longitude,\n    verified,\n    totalPhotos,\n    offerings,\n    ownerName,\n    placeId,\n    siteGenerator,\n    _allColumns: row\n  }\n};"
+      },
+      "id": "node-06-extract-data",
+      "name": "Extract Row Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1100, 300]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "value": "1OzWg8ofzCUvXpuqPNklItCCeCLM97G6Lqq1TMpFU9-0", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Sheet2", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": { "Status": "Building", "specialization": "={{ $json.specialization }}" },
+          "matchingColumns": ["specialization"],
+          "schema": [
+            { "id": "Status", "displayName": "Status", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "specialization", "displayName": "specialization", "required": false, "defaultMatch": true, "display": true, "type": "string", "canBeUsedToMatch": true }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-07-status-building",
+      "name": "Status: Building",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1320, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": { "id": "7iTbVnNCOZlE1cJZ", "name": "Google Sheets account 2" }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Build a complete website for this Dutch business. Use the fetch_website tool to scrape their current website first, then generate the HTML.\n\n=== BUSINESS IDENTITY ===\n- Business Name: {{ $('Extract Row Data').item.json.businessName }}\n- Type/Profession: {{ $('Extract Row Data').item.json.profession || 'not specified' }}\n- Services/Subtypes: {{ $('Extract Row Data').item.json.subtypes || 'not specified' }}\n- Google Category: {{ $('Extract Row Data').item.json.type || '' }}\n- Verified on Google: {{ $('Extract Row Data').item.json.verified || 'unknown' }}\n\n=== CONTACT ===\n- Phone: {{ $('Extract Row Data').item.json.phone || 'not available' }}\n- Email: {{ $('Extract Row Data').item.json.email || 'not available' }}\n- Current Website: {{ $('Extract Row Data').item.json.websiteUrl || 'none' }}\n\n=== LOCATION ===\n- Full Address: {{ $('Extract Row Data').item.json.fullAddress || 'not available' }}\n- Street: {{ $('Extract Row Data').item.json.street || '' }}\n- City: {{ $('Extract Row Data').item.json.city || 'not available' }}\n- Postal Code: {{ $('Extract Row Data').item.json.postalCode || '' }}\n- Country: {{ $('Extract Row Data').item.json.country || 'Netherlands' }}\n- Coordinates: {{ $('Extract Row Data').item.json.latitude && $('Extract Row Data').item.json.longitude ? $('Extract Row Data').item.json.latitude + ',' + $('Extract Row Data').item.json.longitude : 'not available' }}\n\n=== REPUTATION ===\n- Google Rating: {{ $('Extract Row Data').item.json.rating ? $('Extract Row Data').item.json.rating + ' stars (' + $('Extract Row Data').item.json.reviews + ' reviews)' : 'not available' }}\n- Review Breakdown: {{ $('Extract Row Data').item.json.reviewsPerScore || '' }}\n- Total Photos on Google: {{ $('Extract Row Data').item.json.totalPhotos || '' }}\n\n=== DESCRIPTIONS ===\n- Website Title: {{ $('Extract Row Data').item.json.siteTitle || '' }}\n- Website Description: {{ $('Extract Row Data').item.json.siteDescription || 'not available' }}\n- Company Description: {{ $('Extract Row Data').item.json.companyDescription || 'not available' }}\n- Google Offerings/Features: {{ $('Extract Row Data').item.json.offerings || '' }}\n\n=== OPENING HOURS ===\n{{ $('Extract Row Data').item.json.workingHours || $('Extract Row Data').item.json.workingHoursOld || 'not available' }}\n\n=== SOCIAL MEDIA ===\n- Facebook: {{ $('Extract Row Data').item.json.facebook || 'none' }}\n- Instagram: {{ $('Extract Row Data').item.json.instagram || 'none' }}\n- LinkedIn: {{ $('Extract Row Data').item.json.linkedin || 'none' }}\n\n=== MEDIA ===\n- Photo URL: {{ $('Extract Row Data').item.json.photoUrl || 'none' }}\n- Logo URL: {{ $('Extract Row Data').item.json.logoUrl || 'none' }}\n\nSTEPS:\n1. Use the fetch_website tool to scrape their current website at {{ $('Extract Row Data').item.json.websiteUrl }}\n2. Analyze the scraped content for services, team info, USPs, and relevant descriptions\n3. Combine scraped content with ALL the business data above to create the most complete website\n4. Use the validate_html tool to check the generated HTML\n5. Return ONLY the final validated HTML. No explanation, no markdown fences. Start with <!DOCTYPE html>.",
+        "systemMessage": "You are an expert web designer that generates complete single-file HTML websites for local Dutch businesses.\n\nRULES:\n- Single HTML file. ALL CSS in a <style> tag. No external CSS files.\n- Mobile-first responsive design.\n- Language: Dutch.\n- Use ONLY the real business data provided. NEVER invent or placeholder anything.\n- If data is missing, omit that section entirely.\n\nDESIGN:\n- Background: #0a0a0a\n- Accent: #10b981 (emerald green), gradient to #059669\n- Text: #f2f2f4 primary, #9a9aaa secondary\n- Fonts: Google Fonts via @import — Sora for headings, Outfit for body\n- Cards: rgba(255,255,255,0.05) background, rgba(255,255,255,0.1) borders\n- Subtle green glow on hero. Smooth, modern, premium feel.\n- Green gradient buttons: linear-gradient(135deg, #10b981, #059669)\n- Hover animations, smooth scroll\n\nSECTIONS (in this order):\n1. HERO — Business name large, description, green \"Bel ons\" button with real tel: link, city\n2. DIENSTEN — Grid of their actual services, clean card layout\n3. WAAROM ONS — Google rating with stars, review count, experience/trust signals\n4. OPENINGSTIJDEN — Table with their real opening hours (if available)\n5. CONTACT — Phone (click-to-call), email, full address, Google Maps embed\n6. FOOTER — Business name, © 2026, \"Website gemaakt door AiBoostly\" linking to https://aiboostly.com\n\nWORKFLOW:\n1. Use the fetch_website tool to get content from their current website\n2. Extract useful info (services, descriptions, team info) from the scraped content\n3. Combine scraped info with the provided business data\n4. Generate the complete HTML\n5. Use the validate_html tool to check your HTML is valid\n6. Return ONLY the complete HTML starting with <!DOCTYPE html>. No explanation, no markdown fences.",
+        "hasOutputParser": false,
+        "maxIterations": 5
+      },
+      "id": "node-08-ai-agent",
+      "name": "AI Website Generator",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [1540, 300]
+    },
+    {
+      "parameters": {
+        "model": "claude-sonnet-4-20250514",
+        "options": {
+          "maxTokensToSample": 8192
+        }
+      },
+      "id": "node-08a-anthropic",
+      "name": "Anthropic Claude",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [1340, 100],
+      "credentials": {
+        "anthropicApi": { "id": "1WGR88OaQhPwNO85", "name": "Anthropic account" }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $fromAI('url', 'The full URL to fetch including https://', 'string') }}",
+        "toolDescription": "Fetch a website URL and return the HTML content. Use this to scrape the business's current website to extract their services, descriptions, and other useful content for building the new website.",
+        "options": {
+          "timeout": 15000,
+          "redirect": { "redirect": { "followRedirects": true, "maxRedirects": 5 } },
+          "response": { "response": { "neverError": true, "responseFormat": "text" } }
+        }
+      },
+      "id": "node-08b-fetch-tool",
+      "name": "Fetch Website Tool",
+      "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+      "typeVersion": 1.1,
+      "position": [1540, 100]
+    },
+    {
+      "parameters": {
+        "name": "validate_html",
+        "description": "Validate that the generated HTML is a complete, valid website. Pass the full HTML string as input. Returns validation result with any issues found.",
+        "language": "javaScript",
+        "code": "const html = $input.html || '';\nconst issues = [];\n\nif (!html.toLowerCase().includes('<!doctype html>')) issues.push('Missing <!DOCTYPE html>');\nif (!html.toLowerCase().includes('<html')) issues.push('Missing <html> tag');\nif (!html.toLowerCase().includes('<head>')) issues.push('Missing <head> tag');\nif (!html.toLowerCase().includes('<body')) issues.push('Missing <body> tag');\nif (!html.toLowerCase().includes('</html>')) issues.push('Missing closing </html>');\nif (!html.includes('aiboostly.com')) issues.push('Missing AiBoostly footer link');\nif (!html.includes('Sora') && !html.includes('sora')) issues.push('Missing Sora font');\nif (!html.includes('Outfit') && !html.includes('outfit')) issues.push('Missing Outfit font');\nif (!html.includes('#10b981') && !html.includes('#0a0a0a')) issues.push('Missing brand colors');\nif (!html.includes('tel:')) issues.push('Missing click-to-call tel: link');\nif (html.includes('Lorem') || html.includes('lorem') || html.includes('placeholder')) issues.push('Contains placeholder text!');\n\nif (issues.length === 0) {\n  return { valid: true, message: 'HTML is valid and contains all required elements.' };\n} else {\n  return { valid: false, issues: issues, message: 'Fix these issues: ' + issues.join(', ') };\n}",
+        "specifyInputSchema": true,
+        "inputSchema": "{\"type\":\"object\",\"properties\":{\"html\":{\"type\":\"string\",\"description\":\"The complete HTML string to validate\"}},\"required\":[\"html\"]}"
+      },
+      "id": "node-08c-validate-tool",
+      "name": "Validate HTML Tool",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1,
+      "position": [1740, 100]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const agentOutput = $input.item.json.output || $input.item.json.text || '';\nconst biz = $('Extract Row Data').item.json;\n\n// Extract HTML from agent output — strip any markdown fences if present\nlet html = agentOutput\n  .replace(/^[\\s\\S]*?(<!DOCTYPE html>)/i, '$1')\n  .replace(/```\\s*$/i, '')\n  .trim();\n\nif (!html.toLowerCase().includes('<!doctype') && !html.toLowerCase().includes('<html')) {\n  throw new Error('AI Agent did not return valid HTML. Output starts with: ' + html.substring(0, 300));\n}\n\nreturn { json: { ...biz, html } };"
+      },
+      "id": "node-09-extract-html",
+      "name": "Extract HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1760, 300]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "value": "1OzWg8ofzCUvXpuqPNklItCCeCLM97G6Lqq1TMpFU9-0", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Sheet2", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": { "Status": "Deploying", "specialization": "={{ $('Extract Row Data').item.json.specialization }}" },
+          "matchingColumns": ["specialization"],
+          "schema": [
+            { "id": "Status", "displayName": "Status", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "specialization", "displayName": "specialization", "required": false, "defaultMatch": true, "display": true, "type": "string", "canBeUsedToMatch": true }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-10-status-deploying",
+      "name": "Status: Deploying",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1980, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": { "id": "7iTbVnNCOZlE1cJZ", "name": "Google Sheets account 2" }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const prev = $('Extract HTML').item.json;\n\nfunction crc32(buf) {\n  const t = new Uint32Array(256);\n  for (let i = 0; i < 256; i++) {\n    let c = i;\n    for (let j = 0; j < 8; j++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);\n    t[i] = c;\n  }\n  let crc = 0xFFFFFFFF;\n  for (let i = 0; i < buf.length; i++) crc = t[(crc ^ buf[i]) & 0xFF] ^ (crc >>> 8);\n  return (crc ^ 0xFFFFFFFF) >>> 0;\n}\n\nconst fn = 'index.html';\nconst fd = Buffer.from(prev.html, 'utf8');\nconst fb = Buffer.from(fn, 'utf8');\nconst crc = crc32(fd);\nconst sz = fd.length;\nconst nl = fb.length;\n\nconst lh = Buffer.alloc(30 + nl);\nlh.writeUInt32LE(0x04034b50, 0);\nlh.writeUInt16LE(20, 4);\nlh.writeUInt32LE(crc, 14);\nlh.writeUInt32LE(sz, 18);\nlh.writeUInt32LE(sz, 22);\nlh.writeUInt16LE(nl, 26);\nfb.copy(lh, 30);\n\nconst ch = Buffer.alloc(46 + nl);\nch.writeUInt32LE(0x02014b50, 0);\nch.writeUInt16LE(20, 4);\nch.writeUInt16LE(20, 6);\nch.writeUInt32LE(crc, 16);\nch.writeUInt32LE(sz, 20);\nch.writeUInt32LE(sz, 24);\nch.writeUInt16LE(nl, 28);\nfb.copy(ch, 46);\n\nconst eo = Buffer.alloc(22);\neo.writeUInt32LE(0x06054b50, 0);\neo.writeUInt16LE(1, 8);\neo.writeUInt16LE(1, 10);\neo.writeUInt32LE(ch.length, 12);\neo.writeUInt32LE(lh.length + fd.length, 16);\n\nconst zipBuf = Buffer.concat([lh, fd, ch, eo]);\nconst createSiteBody = JSON.stringify({ name: prev.netlifySlug });\n\nreturn {\n  json: { ...prev, createSiteBody },\n  binary: { zipFile: { data: zipBuf.toString('base64'), mimeType: 'application/zip', fileName: 'deploy.zip' } }\n};"
+      },
+      "id": "node-11-build-zip",
+      "name": "Build ZIP",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2200, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.netlify.com/api/v1/sites",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer YOUR_NETLIFY_TOKEN" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.createSiteBody }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "node-12-netlify-create",
+      "name": "Netlify: Create Site",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2420, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const site = $input.item.json;\nconst prev = $('Build ZIP').item.json;\n\nif (!site.id) throw new Error('Netlify site creation failed: ' + JSON.stringify(site).substring(0, 500));\n\nconst netlifyUrl = site.ssl_url || site.url || ('https://' + site.name + '.netlify.app');\n\nreturn { json: { ...prev, netlifySiteId: site.id, netlifySiteName: site.name, netlifyUrl } };"
+      },
+      "id": "node-13-merge-site",
+      "name": "Merge Site Info",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2640, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.netlify.com/api/v1/sites/' + $json.netlifySiteId + '/deploys' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer YOUR_NETLIFY_TOKEN" },
+            { "name": "Content-Type", "value": "application/zip" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "zipFile",
+        "options": { "timeout": 30000 }
+      },
+      "id": "node-14-netlify-deploy",
+      "name": "Netlify: Deploy ZIP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2860, 300]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "value": "1OzWg8ofzCUvXpuqPNklItCCeCLM97G6Lqq1TMpFU9-0", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Sheet2", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Status": "Deployed",
+            "specialization": "={{ $('Extract Row Data').item.json.specialization }}",
+            "Preview URL": "={{ $('Merge Site Info').item.json.netlifyUrl }}"
+          },
+          "matchingColumns": ["specialization"],
+          "schema": [
+            { "id": "Status", "displayName": "Status", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "specialization", "displayName": "specialization", "required": false, "defaultMatch": true, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "Preview URL", "displayName": "Preview URL", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": false }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-15-status-deployed",
+      "name": "Status: Deployed + URL",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [3080, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": { "id": "7iTbVnNCOZlE1cJZ", "name": "Google Sheets account 2" }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "node-err-trigger",
+      "name": "On Error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [1540, 600]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const error = $input.item.json;\nlet specialization = '';\ntry {\n  const execData = error.execution?.data?.resultData?.runData;\n  if (execData && execData['Extract Row Data']) {\n    specialization = execData['Extract Row Data'][0]?.data?.main[0][0]?.json?.specialization || '';\n  }\n} catch (e) {}\nconst errorMessage = error.execution?.error?.message || error.message || 'Unknown error';\nconst failedNode = error.execution?.error?.node?.name || 'Unknown node';\nreturn { json: { specialization, errorMessage: failedNode + ': ' + errorMessage.substring(0, 200) } };"
+      },
+      "id": "node-err-extract",
+      "name": "Extract Error Info",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1760, 600]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [{ "id": "cond-has-name", "leftValue": "={{ $json.specialization }}", "rightValue": "", "operator": { "type": "string", "operation": "notEquals" } }],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-err-check",
+      "name": "Has Business Name?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1980, 600]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "value": "1OzWg8ofzCUvXpuqPNklItCCeCLM97G6Lqq1TMpFU9-0", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Sheet2", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": { "Status": "Error", "specialization": "={{ $json.specialization }}" },
+          "matchingColumns": ["specialization"],
+          "schema": [
+            { "id": "Status", "displayName": "Status", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "specialization", "displayName": "specialization", "required": false, "defaultMatch": true, "display": true, "type": "string", "canBeUsedToMatch": true }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-err-update",
+      "name": "Status: Error",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2200, 600],
+      "credentials": {
+        "googleSheetsOAuth2Api": { "id": "7iTbVnNCOZlE1cJZ", "name": "Google Sheets account 2" }
+      }
+    }
+  ],
+  "connections": {
+    "Row Updated in Sheet": {
+      "main": [[{ "node": "Filter: Status = Go", "type": "main", "index": 0 }]]
+    },
+    "Filter: Status = Go": {
+      "main": [
+        [{ "node": "Email Valid?", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Email Valid?": {
+      "main": [
+        [{ "node": "Extract Row Data", "type": "main", "index": 0 }],
+        [{ "node": "Mark: Skipped", "type": "main", "index": 0 }]
+      ]
+    },
+    "Extract Row Data": {
+      "main": [[{ "node": "Status: Building", "type": "main", "index": 0 }]]
+    },
+    "Status: Building": {
+      "main": [[{ "node": "AI Website Generator", "type": "main", "index": 0 }]]
+    },
+    "Anthropic Claude": {
+      "ai_languageModel": [[{ "node": "AI Website Generator", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Fetch Website Tool": {
+      "ai_tool": [[{ "node": "AI Website Generator", "type": "ai_tool", "index": 0 }]]
+    },
+    "Validate HTML Tool": {
+      "ai_tool": [[{ "node": "AI Website Generator", "type": "ai_tool", "index": 0 }]]
+    },
+    "AI Website Generator": {
+      "main": [[{ "node": "Extract HTML", "type": "main", "index": 0 }]]
+    },
+    "Extract HTML": {
+      "main": [[{ "node": "Status: Deploying", "type": "main", "index": 0 }]]
+    },
+    "Status: Deploying": {
+      "main": [[{ "node": "Build ZIP", "type": "main", "index": 0 }]]
+    },
+    "Build ZIP": {
+      "main": [[{ "node": "Netlify: Create Site", "type": "main", "index": 0 }]]
+    },
+    "Netlify: Create Site": {
+      "main": [[{ "node": "Merge Site Info", "type": "main", "index": 0 }]]
+    },
+    "Merge Site Info": {
+      "main": [[{ "node": "Netlify: Deploy ZIP", "type": "main", "index": 0 }]]
+    },
+    "Netlify: Deploy ZIP": {
+      "main": [[{ "node": "Status: Deployed + URL", "type": "main", "index": 0 }]]
+    },
+    "On Error": {
+      "main": [[{ "node": "Extract Error Info", "type": "main", "index": 0 }]]
+    },
+    "Extract Error Info": {
+      "main": [[{ "node": "Has Business Name?", "type": "main", "index": 0 }]]
+    },
+    "Has Business Name?": {
+      "main": [
+        [{ "node": "Status: Error", "type": "main", "index": 0 }],
+        []
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "active": false
+}

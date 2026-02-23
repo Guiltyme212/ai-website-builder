@@ -1,0 +1,250 @@
+{
+  "name": "AI Website Preview Generator",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": { "item": [{ "mode": "everyMinute" }] },
+        "documentId": {
+          "__rl": true, "value": "1OzWg8ofzCUvXpuqPNklItCCeCLM97G6Lqq1TMpFU9-0", "mode": "list",
+          "cachedResultName": "Results from selected FROM OUTSCRAPER",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1OzWg8ofzCUvXpuqPNklItCCeCLM97G6Lqq1TMpFU9-0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true, "value": 1964783272, "mode": "list",
+          "cachedResultName": "Sheet2",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1OzWg8ofzCUvXpuqPNklItCCeCLM97G6Lqq1TMpFU9-0/edit#gid=1964783272"
+        },
+        "event": "rowUpdate",
+        "options": { "columnsToWatch": ["Status:"] }
+      },
+      "id": "b1000001-0001-0001-0001-000000000001",
+      "name": "Watch for Status Change",
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [0, 300],
+      "credentials": {
+        "googleSheetsTriggerOAuth2Api": { "id": "Or4fUmPGmZBC6w3Z", "name": "Google Sheets Trigger account" }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [{
+            "id": "cond-go",
+            "leftValue": "={{ $json.Status }}",
+            "rightValue": "GO",
+            "operator": { "type": "string", "operation": "equals" }
+          }],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b1000002-0002-0002-0002-000000000002",
+      "name": "Filter: Status = GO",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const row = $input.item.json;\n\nconst businessName = row['Business Name'] || '';\nconst city = row['City'] || '';\nconst phone = row['Phone'] || '';\nconst email = row['Email'] || '';\nconst website = row['Website'] || '';\nconst cms = row['CMS/Generator'] || '';\nconst rating = row['Rating'] || '';\nconst reviews = row['Reviews'] || '';\nconst rowNumber = row['row_number'] || row['__rowNum'] || '';\n\nif (!businessName) throw new Error('Missing Business Name');\nif (!website) throw new Error('Missing Website for: ' + businessName);\n\nconst websiteUrl = website.startsWith('http') ? website : 'https://' + website;\n\nconst suffix = Math.random().toString(36).slice(2, 6);\nconst baseSlug = businessName\n  .toLowerCase()\n  .normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')\n  .replace(/[^a-z0-9]+/g, '-')\n  .replace(/^-+|-+$/g, '')\n  .substring(0, 50);\nconst netlifySlug = (baseSlug || 'site') + '-' + suffix;\n\nreturn { json: { rowNumber, businessName, city, phone, email, websiteUrl, cms, rating, reviews, netlifySlug } };"
+      },
+      "id": "b1000003-0003-0003-0003-000000000003",
+      "name": "Setup: Extract Row Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.websiteUrl }}",
+        "options": {
+          "timeout": 20000,
+          "redirect": { "redirect": { "followRedirects": true, "maxRedirects": 5 } },
+          "response": { "response": { "neverError": true, "responseFormat": "text" } }
+        }
+      },
+      "id": "b1000004-0004-0004-0004-000000000004",
+      "name": "Scrape: Fetch Website",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const rawHtml = $input.item.json.data || $input.item.json.body || '';\nconst biz = $('Setup: Extract Row Data').item.json;\n\nfunction stripHtml(str) {\n  return str\n    .replace(/<script[\\s\\S]*?<\\/script>/gi, ' ')\n    .replace(/<style[\\s\\S]*?<\\/style>/gi, ' ')\n    .replace(/<nav[\\s\\S]*?<\\/nav>/gi, ' ')\n    .replace(/<footer[\\s\\S]*?<\\/footer>/gi, ' ')\n    .replace(/<[^>]+>/g, ' ')\n    .replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ')\n    .replace(/\\s+/g, ' ').trim();\n}\n\nconst titleMatch = rawHtml.match(/<title[^>]*>([^<]{2,120})<\\/title>/i);\nconst pageTitle = titleMatch ? titleMatch[1].trim() : biz.businessName;\n\nconst metaMatch = rawHtml.match(/<meta[^>]*name=[\"']description[\"'][^>]*content=[\"']([^\"']{5,400})[\"']/i);\nconst metaDesc = metaMatch ? metaMatch[1].trim() : '';\n\nconst bodyText = stripHtml(rawHtml).substring(0, 1800);\n\nconst kwList = ['reparatie','onderhoud','service','banden','olie','remmen','apk','airco','motor',\n  'transmissie','loodgieter','cv-ketel','sanitair','lekkage','verwarming','installatie',\n  'elektra','schilder','schoonmaak','tuinonderhoud','repair','maintenance','brakes','tires'];\nconst found = kwList.filter(k => bodyText.toLowerCase().includes(k));\n\nconst sys = 'Je bent een expert front-end developer die volledige single-page HTML websites bouwt. REGELS: Geef ALLEEN de complete HTML terug. Geen uitleg, geen markdown fences. Start direct met <!DOCTYPE html>. Gebruik UITSLUITEND echte bedrijfsdata, NOOIT placeholder tekst. Alle tekst Nederlandstalig. Inline CSS (geen externe bestanden). Google Fonts via @import: Sora voor headings, Outfit voor body. Dark theme: background #050505, text #e2e8f0, accent #10b981. Mobile-first responsive.';\n\nconst prompt = 'Bouw een complete professionele website voor dit lokale bedrijf.\\n\\nBEDRIJFSGEGEVENS (gebruik deze letterlijk):\\n- Naam: ' + biz.businessName + '\\n- Stad: ' + biz.city + '\\n- Telefoon: ' + (biz.phone || 'niet beschikbaar') + '\\n- Email: ' + (biz.email || 'niet beschikbaar') + '\\n- Diensten gevonden: ' + (found.length > 0 ? found.join(', ') : 'algemene dienstverlening') + '\\n- Rating: ' + (biz.rating ? biz.rating + ' sterren (' + biz.reviews + ' reviews)' : 'niet vermeld') + '\\n\\nINFO VAN HUIDIGE WEBSITE:\\nTitel: ' + pageTitle + '\\nBeschrijving: ' + (metaDesc || '(geen)') + '\\nTekst: ' + bodyText.substring(0, 900) + '\\n\\nVEREISTEN:\\n1. Een HTML bestand, volledig inline CSS\\n2. @import Google Fonts: Sora (700,800) en Outfit (400,500,600)\\n3. CSS vars: --bg:#050505 --surface:#0a0a0a --accent:#10b981 --accent2:#059669 --text:#e2e8f0 --muted:#94a3b8\\n4. Secties: HERO (bedrijfsnaam + 2 CTA knoppen) > DIENSTEN (min 4 cards) > WAAROM ONS (3 voordelen met emoji) > CONTACT (info + formulier) > FOOTER\\n5. Groene gradient knoppen: linear-gradient(135deg, #10b981, #059669)\\n6. Hover animaties, responsive mobile+desktop\\n7. Gebruik ALTIJD de echte naam, telefoon, stad en diensten\\n\\nGeef uitsluitend de HTML terug, start met <!DOCTYPE html>.';\n\nconst claudeReqBody = JSON.stringify({\n  model: 'claude-sonnet-4-6',\n  max_tokens: 8192,\n  system: sys,\n  messages: [{ role: 'user', content: prompt }]\n});\n\nreturn { json: { ...biz, pageTitle, foundServices: found, claudeReqBody } };"
+      },
+      "id": "b1000005-0005-0005-0005-000000000005",
+      "name": "Build: Claude Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "content-type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.claudeReqBody }}",
+        "options": { "timeout": 120000 }
+      },
+      "id": "b1000006-0006-0006-0006-000000000006",
+      "name": "Claude: Generate HTML",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1200, 300],
+      "credentials": {
+        "httpHeaderAuth": { "id": "ANTHROPIC_CREDENTIAL_ID", "name": "Anthropic API Key" }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const resp = $input.item.json;\nconst bizData = $('Build: Claude Prompt').item.json;\n\nif (!resp.content || !Array.isArray(resp.content) || !resp.content[0] || !resp.content[0].text) {\n  throw new Error('Unexpected Claude response: ' + JSON.stringify(resp).substring(0, 400));\n}\n\nlet html = resp.content[0].text;\nhtml = html.replace(/^```html\\s*\\n?/i, '').replace(/\\n?```\\s*$/i, '').trim();\n\nif (!html.toLowerCase().includes('<!doctype') && !html.toLowerCase().includes('<html')) {\n  throw new Error('Claude did not return valid HTML: ' + html.substring(0, 200));\n}\n\nconst createSiteBody = JSON.stringify({ name: bizData.netlifySlug });\n\nreturn { json: { ...bizData, html, createSiteBody } };"
+      },
+      "id": "b1000007-0007-0007-0007-000000000007",
+      "name": "Process: Extract HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1440, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.netlify.com/api/v1/sites",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer YOUR_NETLIFY_TOKEN" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.createSiteBody }}",
+        "options": {}
+      },
+      "id": "b1000008-0008-0008-0008-000000000008",
+      "name": "Netlify: Create Site",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1680, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Merge site response + build ZIP for deployment\nconst site = $input.item.json;\nconst prev = $('Process: Extract HTML').item.json;\n\nif (!site.id) throw new Error('Site creation failed: ' + JSON.stringify(site).substring(0, 400));\n\nconst netlifyBaseUrl = site.ssl_url || site.url || ('https://' + site.name + '.netlify.app');\n\n// ── CRC32 (needed for ZIP format) ──\nfunction crc32(buf) {\n  const t = new Uint32Array(256);\n  for (let i = 0; i < 256; i++) {\n    let c = i;\n    for (let j = 0; j < 8; j++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);\n    t[i] = c;\n  }\n  let crc = 0xFFFFFFFF;\n  for (let i = 0; i < buf.length; i++) crc = t[(crc ^ buf[i]) & 0xFF] ^ (crc >>> 8);\n  return (crc ^ 0xFFFFFFFF) >>> 0;\n}\n\n// ── Build ZIP containing index.html (STORE method) ──\nconst fn = 'index.html';\nconst fd = Buffer.from(prev.html, 'utf8');\nconst fb = Buffer.from(fn, 'utf8');\nconst crc = crc32(fd);\nconst sz = fd.length;\nconst nl = fb.length;\n\n// Local file header\nconst lh = Buffer.alloc(30 + nl);\nlh.writeUInt32LE(0x04034b50, 0);\nlh.writeUInt16LE(20, 4);\nlh.writeUInt32LE(crc, 14);\nlh.writeUInt32LE(sz, 18);\nlh.writeUInt32LE(sz, 22);\nlh.writeUInt16LE(nl, 26);\nfb.copy(lh, 30);\n\n// Central directory header\nconst ch = Buffer.alloc(46 + nl);\nch.writeUInt32LE(0x02014b50, 0);\nch.writeUInt16LE(20, 4);\nch.writeUInt16LE(20, 6);\nch.writeUInt32LE(crc, 16);\nch.writeUInt32LE(sz, 20);\nch.writeUInt32LE(sz, 24);\nch.writeUInt16LE(nl, 28);\nfb.copy(ch, 46);\n\n// End of central directory\nconst eo = Buffer.alloc(22);\neo.writeUInt32LE(0x06054b50, 0);\neo.writeUInt16LE(1, 8);\neo.writeUInt16LE(1, 10);\neo.writeUInt32LE(ch.length, 12);\neo.writeUInt32LE(lh.length + fd.length, 16);\n\nconst zipBuf = Buffer.concat([lh, fd, ch, eo]);\n\nreturn {\n  json: {\n    ...prev,\n    netlifySiteId: site.id,\n    netlifySiteName: site.name,\n    netlifyBaseUrl\n  },\n  binary: {\n    zipFile: {\n      data: zipBuf.toString('base64'),\n      mimeType: 'application/zip',\n      fileName: 'deploy.zip'\n    }\n  }\n};"
+      },
+      "id": "b1000009-0009-0009-0009-000000000009",
+      "name": "Build ZIP + Merge",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1920, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.netlify.com/api/v1/sites/' + $json.netlifySiteId + '/deploys' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer YOUR_NETLIFY_TOKEN" },
+            { "name": "Content-Type", "value": "application/zip" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "zipFile",
+        "options": { "timeout": 30000 }
+      },
+      "id": "b1000010-0010-0010-0010-000000000010",
+      "name": "Netlify: Deploy ZIP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2160, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const deploy = $input.item.json;\nconst prev = $('Build ZIP + Merge').item.json;\n\nreturn { json: { businessName: prev.businessName, netlifyBaseUrl: prev.netlifyBaseUrl, deployState: deploy.state || 'unknown' } };"
+      },
+      "id": "b1000011-0011-0011-0011-000000000011",
+      "name": "Prep: Sheet Update",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2400, 300]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true, "value": "1OzWg8ofzCUvXpuqPNklItCCeCLM97G6Lqq1TMpFU9-0", "mode": "list",
+          "cachedResultName": "Results from selected FROM OUTSCRAPER",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1OzWg8ofzCUvXpuqPNklItCCeCLM97G6Lqq1TMpFU9-0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true, "value": 1964783272, "mode": "list",
+          "cachedResultName": "Sheet2",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1OzWg8ofzCUvXpuqPNklItCCeCLM97G6Lqq1TMpFU9-0/edit#gid=1964783272"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Business Name": "={{ $json.businessName }}",
+            "Status": "DEPLOYED",
+            "Preview URL": "={{ $json.netlifyBaseUrl }}"
+          },
+          "matchingColumns": ["Business Name"],
+          "schema": [
+            { "id": "Business Name", "displayName": "Business Name", "required": false, "defaultMatch": true, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "Status", "displayName": "Status", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "Preview URL", "displayName": "Preview URL", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "b1000012-0012-0012-0012-000000000012",
+      "name": "Sheets: Write DEPLOYED + URL",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [2640, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": { "id": "7iTbVnNCOZlE1cJZ", "name": "Google Sheets account 2" }
+      }
+    }
+  ],
+  "connections": {
+    "Watch for Status Change": { "main": [[{ "node": "Filter: Status = GO", "type": "main", "index": 0 }]] },
+    "Filter: Status = GO": { "main": [[{ "node": "Setup: Extract Row Data", "type": "main", "index": 0 }], []] },
+    "Setup: Extract Row Data": { "main": [[{ "node": "Scrape: Fetch Website", "type": "main", "index": 0 }]] },
+    "Scrape: Fetch Website": { "main": [[{ "node": "Build: Claude Prompt", "type": "main", "index": 0 }]] },
+    "Build: Claude Prompt": { "main": [[{ "node": "Claude: Generate HTML", "type": "main", "index": 0 }]] },
+    "Claude: Generate HTML": { "main": [[{ "node": "Process: Extract HTML", "type": "main", "index": 0 }]] },
+    "Process: Extract HTML": { "main": [[{ "node": "Netlify: Create Site", "type": "main", "index": 0 }]] },
+    "Netlify: Create Site": { "main": [[{ "node": "Build ZIP + Merge", "type": "main", "index": 0 }]] },
+    "Build ZIP + Merge": { "main": [[{ "node": "Netlify: Deploy ZIP", "type": "main", "index": 0 }]] },
+    "Netlify: Deploy ZIP": { "main": [[{ "node": "Prep: Sheet Update", "type": "main", "index": 0 }]] },
+    "Prep: Sheet Update": { "main": [[{ "node": "Sheets: Write DEPLOYED + URL", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "active": false,
+  "meta": { "templateCredsSetupCompleted": false }
+}

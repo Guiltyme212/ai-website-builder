@@ -1,0 +1,334 @@
+{
+  "name": "AI Website Preview Generator",
+  "active": false,
+  "nodes": [
+    {
+      "id": "node-01-schedule",
+      "name": "Poll Every Minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 300],
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "minutes", "minutesInterval": 1 }]
+        }
+      }
+    },
+    {
+      "id": "node-02-sheets-read",
+      "name": "Read Pipeline Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [220, 300],
+      "parameters": {
+        "operation": "readAllRows",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Sheet1",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets"
+        }
+      }
+    },
+    {
+      "id": "node-03-filter",
+      "name": "Filter GO Rows",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [440, 300],
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json['STATUS'] }}",
+              "operation": "equal",
+              "value2": "GO"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "node-04-scrape",
+      "name": "Scrape Business Website",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 180],
+      "continueOnFail": true,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json['Website URL'] }}",
+        "options": {
+          "timeout": 15000,
+          "redirect": {
+            "redirect": {
+              "maxRedirects": 5
+            }
+          },
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "node-05-extract",
+      "name": "Extract Business Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 180],
+      "parameters": {
+        "jsCode": "// Get original sheet row from the Filter node\nconst sheetRow = $('Filter GO Rows').first().json;\n\n// Get scraped HTML (may be empty if scrape failed)\nconst html = $input.first().json.data || $input.first().json.body || '';\n\n// Extract phone from HTML\nconst phonePatterns = [\n  /(?:\\+31|0031)[\\s.-]?(?:\\d[\\s.-]?){9}/g,\n  /0[1-9][\\d\\s.-]{8,12}/g\n];\nlet phone = sheetRow['Phone'] || sheetRow['Telefoon'] || sheetRow['phone'] || '';\nif (!phone) {\n  for (const p of phonePatterns) {\n    const m = html.match(p);\n    if (m && m[0]) { phone = m[0].trim(); break; }\n  }\n}\n\n// Extract page title\nconst pageTitle = (html.match(/<title[^>]*>([^<]+)<\\/title>/i) || [])[1]?.trim() || '';\n\n// Extract headings (potential services)\nconst h2s = [...html.matchAll(/<h2[^>]*>([^<]{3,60})<\\/h2>/gi)]\n  .map(m => m[1].replace(/<[^>]+>/g, '').trim()).filter(Boolean).slice(0, 8);\nconst h3s = [...html.matchAll(/<h3[^>]*>([^<]{3,50})<\\/h3>/gi)]\n  .map(m => m[1].replace(/<[^>]+>/g, '').trim()).filter(Boolean).slice(0, 10);\nconst listItems = [...html.matchAll(/<li[^>]*>\\s*([^<]{5,80})<\\/li>/gi)]\n  .map(m => m[1].replace(/<[^>]+>/g, '').trim()).filter(s => !/^\\s*$/.test(s)).slice(0, 15);\n\n// Extract meta description\nconst metaDesc = (html.match(/<meta[^>]+name=[\"']description[\"'][^>]+content=[\"']([^\"']{10,300})[\"']/i) || [])[1] || '';\n\n// Extract Dutch address clues\nconst addressMatch = (html.match(/\\d{4}\\s?[A-Z]{2}[^<,]{0,40}/i) || [])[0] || // Dutch postcode\n  (html.match(/(?:straat|laan|weg|plein|dijk|kade|dreef|ring|hof)[^<,]{0,50}/i) || [])[0] || '';\n\n// Extract opening hours\nconst hoursMatches = [...html.matchAll(/(?:ma(?:andag)?|di(?:nsdag)?|wo(?:ensdag)?|do(?:nderdag)?|vr(?:ijdag)?|za(?:terdag)?|zo(?:ndag)?)[^<]{5,60}/gi)]\n  .map(m => m[0].replace(/<[^>]+>/g, '').trim()).filter(Boolean).slice(0, 7);\n\n// Determine business name\nconst businessName = sheetRow['Business Name'] || sheetRow['Bedrijfsnaam'] || sheetRow['Name'] ||\n  pageTitle.replace(/\\s*[-|–|•].*/, '').trim() || 'Bedrijf';\n\n// Build URL-safe slug with timestamp to avoid Netlify name conflicts\nconst slug = businessName\n  .toLowerCase()\n  .normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')\n  .replace(/[^a-z0-9]+/g, '-')\n  .replace(/^-|-$/g, '')\n  .substring(0, 35) + '-' + Date.now().toString(36);\n\nconst services = [...new Set([...h2s, ...h3s, ...listItems])].filter(Boolean).slice(0, 10);\n\nreturn {\n  json: {\n    rowNumber: sheetRow['row_number'],\n    businessName,\n    city: sheetRow['City'] || sheetRow['Stad'] || sheetRow['city'] || '',\n    phone,\n    email: sheetRow['Email'] || sheetRow['email'] || '',\n    website: sheetRow['Website URL'] || '',\n    rating: sheetRow['Rating'] || '',\n    reviews: sheetRow['Reviews'] || '',\n    services: services.length > 0 ? services : ['Professionele service', 'Betrouwbaar', 'Vakkundig'],\n    address: (addressMatch || sheetRow['City'] || '').trim(),\n    hours: hoursMatches.length > 0 ? hoursMatches : ['Ma-Vr: 08:00-17:00', 'Za: 09:00-13:00', 'Zo: Gesloten'],\n    metaDescription: metaDesc,\n    slug\n  }\n};"
+      }
+    },
+    {
+      "id": "node-06-build-prompt",
+      "name": "Build Claude Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1100, 180],
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\n\nconst systemPrompt = `Je bent een expert webdesigner die complete, productie-klare single-page HTML websites maakt. \nGeef UITSLUITEND de volledige HTML terug — geen uitleg, geen markdown code blocks, niets anders dan HTML.\nGebruik ALTIJD echte bedrijfsgegevens — NOOIT placeholder tekst zoals 'Lorem ipsum' of 'Bedrijfsnaam hier'.\n\nDESIGN SPECIFICATIES:\n• Achtergrond: #050505 (diep zwart)\n• Tekst: #f1f5f9 (bijna wit)\n• Accent kleur: #10b981 (emerald groen)\n• Secundaire tekst: #94a3b8\n• Card achtergrond: #111111\n• Border kleur: #1e293b\n• Google Fonts: Outfit (weights 400,600,700 voor headings) + Sora (weight 400 voor body)\n  Laad via: <link href=\"https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700&family=Sora:wght@400;500&display=swap\" rel=\"stylesheet\">\n• Alle CSS inline in <style> tag\n• Mobile-first, volledig responsive (breakpoint 768px)\n• Smooth scroll gedrag\n\nHEADER/NAVIGATIE:\n• Sticky navbar, achtergrond #050505 met subtle border-bottom: 1px solid #1e293b\n• Links: Diensten | Over ons | Contact\n• Logo: bedrijfsnaam in Outfit 700, groen accent op eerste letter of woord\n• Hamburger menu voor mobile (toggle met JavaScript)\n\nSECTIES (in volgorde):\n\n1. HERO (volledige viewport hoogte, min-height: 100vh)\n   • Grote bedrijfsnaam (Outfit 700, 3.5rem desktop / 2rem mobile, kleur wit)\n   • Tagline gebaseerd op diensten (Sora, #10b981, 1.2rem)\n   • 2 CTA knoppen: \"Bel Direct\" (tel: link, groen achtergrond) + \"Onze Diensten\" (outline stijl)\n   • Subtiele achtergrond: radial gradient van #0a1a12 naar #050505\n   • Sterren/beoordelingen badge als beschikbaar\n\n2. DIENSTEN (id=\"diensten\")\n   • Sectie titel: \"Onze Diensten\" (Outfit 700, wit)\n   • Grid: 3 kolommen desktop / 1 kolom mobile\n   • Elk kaartje: emoji icon + dienstnaam + korte beschrijving (2-3 zinnen)\n   • Kaartje stijl: achtergrond #111, border-left 3px solid #10b981, border-radius 12px\n   • Hover: transform translateY(-4px) + groene glow\n\n3. OVER ONS (id=\"over\")\n   • Titel: \"Waarom Kiezen Voor [Bedrijfsnaam]?\"\n   • 3 USPs als grote kaartjes met groen checkmark icon\n   • Beoordeling badge: sterren + aantal reviews\n\n4. CONTACT (id=\"contact\")\n   • Titel: \"Neem Contact Op\"\n   • 2-kolom layout: links contactinfo, rechts openingstijden tabel\n   • Telefoonnummer: groot (1.8rem), groen, klikbaar als tel: link\n   • Adres met pin emoji\n   • Email klikbaar\n   • Openingstijden tabel met alternating row colors\n\n5. FOOTER\n   • Donker, achtergrond #000\n   • Bedrijfsnaam + copyright © 2025\n   • Telefoonnummer nogmaals\n   • \"Website gegenereerd door AI Boost\" tekst\n\nANIMATIES:\n• Intersection Observer voor fade-in-up op alle secties (opacity 0→1, translateY 30px→0)\n• Smooth transitions: 0.6s ease\n\nOPMERKING: Genereer specifieke, realistische beschrijvingen voor elke dienst op basis van het type bedrijf.`;\n\nconst hoursText = d.hours.join('\\n');\nconst servicesText = d.services.join(', ');\nconst ratingText = d.rating ? `${d.rating} sterren (${d.reviews} Google reviews)` : 'Hoog gewaardeerd door klanten';\n\nconst userMessage = `Maak een complete, productie-klare HTML website voor dit bedrijf:\n\nBEDRIJFSGEGEVENS:\nNaam: ${d.businessName}\nStad: ${d.city}\nTelefoon: ${d.phone || '(op aanvraag)'}\nEmail: ${d.email || ''}\nAdres: ${d.address}\nWebsite: ${d.website}\nBeoordeling: ${ratingText}\n\nGEVONDEN DIENSTEN OP HUN WEBSITE:\n${servicesText}\n\nOPENINGSTIJDEN:\n${hoursText}\n\nMETA BESCHRIJVING VAN HUN HUIDIGE SITE:\n${d.metaDescription || 'Niet beschikbaar'}\n\nGeef de volledige HTML terug. Start direct met <!DOCTYPE html>.`;\n\nconst requestBody = JSON.stringify({\n  model: 'claude-sonnet-4-20250514',\n  max_tokens: 8096,\n  system: systemPrompt,\n  messages: [{ role: 'user', content: userMessage }]\n});\n\nreturn {\n  json: {\n    ...d,\n    claudeRequestBody: requestBody\n  }\n};"
+      }
+    },
+    {
+      "id": "node-07-claude",
+      "name": "Generate HTML via Claude",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1320, 180],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "content-type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.claudeRequestBody }}"
+      },
+      "credentials": {
+        "anthropicApi": {
+          "id": "",
+          "name": "Anthropic API"
+        }
+      }
+    },
+    {
+      "id": "node-08-extract-html",
+      "name": "Extract HTML from Claude",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1540, 180],
+      "parameters": {
+        "jsCode": "const claudeResponse = $input.first().json;\nconst prevData = $('Build Claude Prompt').first().json;\n\n// Extract text from Claude response\nlet html = '';\nif (claudeResponse.content && Array.isArray(claudeResponse.content)) {\n  const textBlock = claudeResponse.content.find(b => b.type === 'text');\n  if (textBlock) html = textBlock.text || '';\n}\n\n// Remove markdown code fences if present\nhtml = html\n  .replace(/^```html\\s*/i, '')\n  .replace(/^```\\s*/i, '')\n  .replace(/\\s*```\\s*$/i, '')\n  .trim();\n\n// Find start of HTML if there's preamble text\nconst htmlStart = html.search(/<!DOCTYPE|<html/i);\nif (htmlStart > 0) {\n  html = html.substring(htmlStart);\n} else if (htmlStart === -1) {\n  // Wrap in basic HTML if needed\n  html = `<!DOCTYPE html><html><head><meta charset=\"UTF-8\"><title>${prevData.businessName}</title></head><body>${html}</body></html>`;\n}\n\n// Calculate SHA1 hash (required for Netlify Files API)\nconst crypto = require('crypto');\nconst htmlBytes = Buffer.from(html, 'utf-8');\nconst sha1 = crypto.createHash('sha1').update(htmlBytes).digest('hex');\n\nconsole.log(`Generated HTML: ${htmlBytes.length} bytes, SHA1: ${sha1}`);\n\nreturn {\n  json: {\n    ...prevData,\n    generatedHtml: html,\n    htmlSha1: sha1,\n    htmlSize: htmlBytes.length\n  }\n};"
+      }
+    },
+    {
+      "id": "node-09-netlify-site",
+      "name": "Netlify: Create Site",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1760, 180],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.netlify.com/api/v1/sites",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: $json.slug, custom_domain: null }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Netlify API Token"
+        }
+      }
+    },
+    {
+      "id": "node-10-netlify-deploy",
+      "name": "Netlify: Create Deploy",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1980, 180],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.netlify.com/api/v1/sites/{{ $('Netlify: Create Site').first().json.id }}/deploys",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ files: { '/index.html': $('Extract HTML from Claude').first().json.htmlSha1 }, async: false }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Netlify API Token"
+        }
+      }
+    },
+    {
+      "id": "node-11-netlify-upload",
+      "name": "Netlify: Upload HTML File",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2200, 180],
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://api.netlify.com/api/v1/deploys/{{ $json.id }}/files/index.html",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/octet-stream" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/octet-stream",
+        "body": "={{ $('Extract HTML from Claude').first().json.generatedHtml }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Netlify API Token"
+        }
+      }
+    },
+    {
+      "id": "node-12-sheets-update",
+      "name": "Update Sheet: DEPLOYED",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [2420, 180],
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Sheet1",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $('Extract Business Data').first().json.rowNumber }}",
+            "STATUS": "DEPLOYED",
+            "Preview URL": "={{ $('Netlify: Create Site').first().json.ssl_url || ('https://' + $('Netlify: Create Site').first().json.name + '.netlify.app') }}"
+          },
+          "matchingColumns": ["row_number"],
+          "schema": [
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": true,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Poll Every Minute": {
+      "main": [
+        [{ "node": "Read Pipeline Sheet", "type": "main", "index": 0 }]
+      ]
+    },
+    "Read Pipeline Sheet": {
+      "main": [
+        [{ "node": "Filter GO Rows", "type": "main", "index": 0 }]
+      ]
+    },
+    "Filter GO Rows": {
+      "main": [
+        [{ "node": "Scrape Business Website", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Scrape Business Website": {
+      "main": [
+        [{ "node": "Extract Business Data", "type": "main", "index": 0 }]
+      ]
+    },
+    "Extract Business Data": {
+      "main": [
+        [{ "node": "Build Claude Prompt", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Claude Prompt": {
+      "main": [
+        [{ "node": "Generate HTML via Claude", "type": "main", "index": 0 }]
+      ]
+    },
+    "Generate HTML via Claude": {
+      "main": [
+        [{ "node": "Extract HTML from Claude", "type": "main", "index": 0 }]
+      ]
+    },
+    "Extract HTML from Claude": {
+      "main": [
+        [{ "node": "Netlify: Create Site", "type": "main", "index": 0 }]
+      ]
+    },
+    "Netlify: Create Site": {
+      "main": [
+        [{ "node": "Netlify: Create Deploy", "type": "main", "index": 0 }]
+      ]
+    },
+    "Netlify: Create Deploy": {
+      "main": [
+        [{ "node": "Netlify: Upload HTML File", "type": "main", "index": 0 }]
+      ]
+    },
+    "Netlify: Upload HTML File": {
+      "main": [
+        [{ "node": "Update Sheet: DEPLOYED", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "staticData": null,
+  "pinData": {}
+}

@@ -1,0 +1,309 @@
+{
+  "name": "Master LeadPilot Agent",
+  "nodes": [
+    {
+      "id": "node-01-sheet-trigger",
+      "name": "Row Updated in Pipeline",
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [0, 300],
+      "parameters": {
+        "pollTimes": {"item": [{"mode": "everyMinute"}]},
+        "documentId": {"__rl": true, "value": "1LbFulV5XzbCUHc1mn5uWo9Dt65T60fFJaH9yq4ZcvwY", "mode": "id"},
+        "sheetName": {"__rl": true, "value": "Pipeline test", "mode": "name"},
+        "event": "rowUpdate",
+        "options": {"columnsToWatch": ["Status"]}
+      },
+      "credentials": {
+        "googleSheetsTriggerOAuth2Api": {"id": "Or4fUmPGmZBC6w3Z", "name": "Google Sheets Trigger account"}
+      }
+    },
+    {
+      "id": "node-02-filter-go",
+      "name": "Filter: Status = GO",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "parameters": {
+        "conditions": {
+          "options": {"caseSensitive": false, "leftValue": "", "typeValidation": "strict"},
+          "conditions": [{
+            "id": "cond-status-go",
+            "leftValue": "={{ $json['Status'] }}",
+            "rightValue": "GO",
+            "operator": {"type": "string", "operation": "equals"}
+          }],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-03-limit",
+      "name": "First Row Only",
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [440, 300],
+      "parameters": {"maxItems": 1}
+    },
+    {
+      "id": "node-04-status-processing",
+      "name": "Status: PROCESSING",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [660, 300],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {"__rl": true, "value": "1LbFulV5XzbCUHc1mn5uWo9Dt65T60fFJaH9yq4ZcvwY", "mode": "id"},
+        "sheetName": {"__rl": true, "value": "Pipeline test", "mode": "name"},
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Status": "PROCESSING",
+            "Business Name": "={{ $json['Business Name'] }}"
+          },
+          "matchingColumns": ["Business Name"],
+          "schema": [
+            {"id": "Status", "displayName": "Status", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "Business Name", "displayName": "Business Name", "required": false, "defaultMatch": true, "display": true, "type": "string", "canBeUsedToMatch": true}
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {"id": "7iTbVnNCOZlE1cJZ", "name": "Google Sheets account 2"}
+      }
+    },
+    {
+      "id": "node-05-prepare-input",
+      "name": "Prepare Agent Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 300],
+      "parameters": {
+        "jsCode": "const row = $input.first().json;\n\nfunction get(...keys) {\n  for (const k of keys) {\n    const v = row[k];\n    if (v !== undefined && v !== null && v !== '') return String(v).trim();\n  }\n  return '';\n}\n\nconst businessName = get('Business Name');\nconst websiteUrl = get('Website');\n\nconst fields = [\n  ['Business Name', businessName],\n  ['City', get('City')],\n  ['Full Address', get('Full Address')],\n  ['Street', get('Street')],\n  ['Postal Code', get('Postal Code')],\n  ['Phone', get('Phone', 'Contact Phone')],\n  ['Email', get('Email')],\n  ['Category', get('Category')],\n  ['Subtypes/Services', get('Subtypes / Services')],\n  ['Rating', get('Rating')],\n  ['Reviews', get('Reviews')],\n  ['Website Description', get('Website Description')],\n  ['Company Description', get('Company Description')],\n  ['Working Hours', get('Working Hours')],\n  ['About/Features', get('About')],\n  ['Contact Name', get('Contact Name')],\n  ['Contact Title', get('Contact Title')],\n  ['Facebook', get('Facebook')],\n  ['Instagram', get('Instagram')],\n  ['LinkedIn', get('Contact LinkedIn')],\n  ['Google Maps Link', get('Google Maps Link')],\n  ['Reviews Link', get('Reviews Link')],\n  ['Photo URL', get('Photo URL')],\n  ['Logo URL', get('Logo URL')],\n  ['Current Website', websiteUrl],\n  ['Current CMS', get('CMS / Generator')],\n  [\"Website's need for change\", get(\"Website's need for change\")],\n  ['Google Place ID', get('Google Place ID')],\n];\n\nlet businessData = '';\nfor (const [label, value] of fields) {\n  if (value) businessData += label + ': ' + value + '\\n';\n}\n\nconst timestamp = Date.now().toString(36);\nconst baseSlug = businessName\n  .toLowerCase()\n  .normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')\n  .replace(/b\\.?v\\.?/gi, '')\n  .replace(/\\([^)]*\\)/g, '')\n  .replace(/[^a-z0-9]+/g, '-')\n  .replace(/^-+|-+$/g, '')\n  .substring(0, 50);\nconst netlifySlug = (baseSlug || 'site') + '-' + timestamp;\n\nconst agentPrompt = `Build a complete website for this Dutch business. Use ALL the real data below.\n\n=== BUSINESS DATA ===\n${businessData}\nSTEPS:\n1. First, use the research_website tool to fetch their current website at: ${websiteUrl || 'NO WEBSITE PROVIDED - skip this step'}\n2. Analyze the scraped content for services, descriptions, team info, and USPs\n3. Combine ALL the business data above with the scraped content\n4. Generate a complete single-file HTML website following the design system in your instructions\n5. Deploy the website using the deploy_to_netlify tool with siteName=\"${netlifySlug}\" and the full HTML\n6. Return the live Netlify URL in your final response\n\nIMPORTANT: Your final message MUST contain the live Netlify URL (https://....netlify.app).`;\n\nreturn [{json: {\n  agentPrompt,\n  businessName,\n  netlifySlug,\n  websiteUrl\n}}];"
+      }
+    },
+    {
+      "id": "node-06-ai-agent",
+      "name": "AI Website Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [1100, 300],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.agentPrompt }}",
+        "systemMessage": "You are a premium web designer specializing in websites for Dutch local businesses. You build stunning, dark-themed, modern websites.\n\nWORKFLOW:\n1. Use the research_website tool to scrape the business's current website URL (if provided)\n2. Extract useful services, descriptions, team info from the scraped content\n3. Combine scraped content with ALL the provided business data\n4. Generate a complete single-file HTML website\n5. Deploy using the deploy_to_netlify tool with the exact siteName from the prompt\n6. Report the live URL\n\nDESIGN SYSTEM:\n- Background: #0a0a0a (dark)\n- Accent: #10b981 (emerald green), gradient to #059669\n- Text primary: #f2f2f4, secondary: #9a9aaa\n- Fonts: Google Fonts @import — Sora for headings, Outfit for body text\n- Cards: background rgba(255,255,255,0.05), border 1px solid rgba(255,255,255,0.1), border-radius 16px\n- Hero section: subtle green radial glow effect\n- Buttons: green gradient background linear-gradient(135deg, #10b981, #059669), white text, rounded, hover scale effect\n- Smooth scroll behavior, fade-in animations on scroll\n- Overall feel: dark, modern, premium, professional\n\nHTML RULES:\n- Single HTML file. ALL CSS in a <style> tag. No external CSS files except Google Fonts @import.\n- Mobile-first responsive design with smooth animations.\n- ALL visible text content MUST be in Dutch.\n- Use ONLY real data provided. NEVER invent, assume, or use placeholder content.\n- If a data field is empty or missing, completely omit that section.\n- Parse Working Hours from CSV format if present: \"Monday,8am,10pm|Tuesday,8am,10pm|...\"\n- Parse the About/Features field (JSON) for amenities like wheelchair access, payment methods, etc.\n\nSECTIONS (include in this exact order, skip section entirely if no data for it):\n1. HERO — Large business name as h1, tagline from description, green \"Bel ons\" CTA button with real tel: link, city name. Use Photo URL as background image with dark overlay if available.\n2. DIENSTEN (Services) — Card grid of actual services from Subtypes/Services and scraped content. Use relevant emoji or SVG icons per service.\n3. OVER ONS (About Us) — Company description, owner/contact person name and title if available, trust signals.\n4. WAAROM ONS (Why Us) — Google rating displayed with visual star icons, review count, link to Google reviews if available. Trust badges.\n5. OPENINGSTIJDEN (Opening Hours) — Clean styled table with real hours parsed from Working Hours field.\n6. KENMERKEN (Features) — Amenities and features from the About field (payment methods, accessibility, etc.) if available.\n7. CONTACT — Click-to-call phone link, mailto: email link, full address, Google Maps link. Social media links (Facebook, Instagram, LinkedIn) with icons if available.\n8. FOOTER — Business name, copyright 2026, social media icon links, \"Website gemaakt door AiBoostly\" with link to https://aiboostly.com\n\nDEPLOYMENT: After generating the HTML, immediately call the deploy_to_netlify tool with the complete HTML and the exact siteName provided in the user prompt. Then report the live URL.\n\nIMPORTANT: Your FINAL message must contain the deployed Netlify URL (https://....netlify.app).",
+        "hasOutputParser": false,
+        "maxIterations": 10
+      }
+    },
+    {
+      "id": "node-07-claude-opus",
+      "name": "Claude Opus",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [900, 80],
+      "parameters": {
+        "model": "claude-opus-4-6",
+        "options": {
+          "maxTokensToSample": 16384
+        }
+      },
+      "credentials": {
+        "anthropicApi": {"id": "1WGR88OaQhPwNO85", "name": "Anthropic account"}
+      }
+    },
+    {
+      "id": "node-08-research-website",
+      "name": "Research Website",
+      "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+      "typeVersion": 1.1,
+      "position": [1100, 80],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $fromAI('url', 'The full URL to fetch including https://', 'string') }}",
+        "toolDescription": "Fetch a website URL and return the page content as text. Use this to research the business's current website and extract their services, descriptions, team information, and other useful content for building the new website. Always include the full URL with https://.",
+        "options": {
+          "timeout": 15000,
+          "redirect": {"redirect": {"followRedirects": true, "maxRedirects": 5}},
+          "response": {"response": {"neverError": true, "responseFormat": "text"}}
+        }
+      }
+    },
+    {
+      "id": "node-09-deploy-netlify",
+      "name": "Deploy to Netlify",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1,
+      "position": [1300, 80],
+      "parameters": {
+        "name": "deploy_to_netlify",
+        "description": "Deploy an HTML website to Netlify. Takes the complete HTML content and a site name slug. Creates a new Netlify site and deploys the HTML as index.html. Returns the live URL. Call this AFTER generating the complete HTML website.",
+        "language": "javaScript",
+        "code": "const crypto = require('crypto');\n\nconst html = $input.html;\nconst siteName = $input.siteName;\n\nif (!html || !siteName) {\n  return { error: 'Missing required parameters: html and siteName' };\n}\n\nconst TOKEN = 'YOUR_NETLIFY_TOKEN';\n\ntry {\n  // Step 1: Create Netlify site\n  const site = await this.helpers.httpRequest({\n    method: 'POST',\n    url: 'https://api.netlify.com/api/v1/sites',\n    headers: {\n      'Authorization': 'Bearer ' + TOKEN,\n      'Content-Type': 'application/json'\n    },\n    body: { name: siteName },\n    json: true\n  });\n\n  if (!site.id) {\n    return { error: 'Failed to create site: ' + JSON.stringify(site).substring(0, 500) };\n  }\n\n  const siteId = site.id;\n  const siteUrl = site.ssl_url || 'https://' + siteName + '.netlify.app';\n\n  // Step 2: SHA1 hash of HTML\n  const htmlBuffer = Buffer.from(html, 'utf-8');\n  const sha1 = crypto.createHash('sha1').update(htmlBuffer).digest('hex');\n\n  // Step 3: POST deploy manifest\n  const deploy = await this.helpers.httpRequest({\n    method: 'POST',\n    url: 'https://api.netlify.com/api/v1/sites/' + siteId + '/deploys',\n    headers: {\n      'Authorization': 'Bearer ' + TOKEN,\n      'Content-Type': 'application/json'\n    },\n    body: { files: { '/index.html': sha1 } },\n    json: true\n  });\n\n  if (!deploy.id) {\n    return { error: 'Failed to create deploy: ' + JSON.stringify(deploy).substring(0, 500) };\n  }\n\n  // Step 4: Upload HTML file\n  await this.helpers.httpRequest({\n    method: 'PUT',\n    url: 'https://api.netlify.com/api/v1/deploys/' + deploy.id + '/files/index.html',\n    headers: {\n      'Authorization': 'Bearer ' + TOKEN,\n      'Content-Type': 'application/octet-stream'\n    },\n    body: htmlBuffer,\n    json: false,\n    encoding: null\n  });\n\n  return {\n    success: true,\n    url: siteUrl,\n    siteId: siteId,\n    siteName: siteName,\n    deployId: deploy.id\n  };\n\n} catch (error) {\n  return {\n    error: 'Netlify deployment failed: ' + (error.message || String(error)).substring(0, 500)\n  };\n}",
+        "specifyInputSchema": true,
+        "inputSchema": "{\"type\":\"object\",\"properties\":{\"html\":{\"type\":\"string\",\"description\":\"The complete HTML content of the website, starting with <!DOCTYPE html>\"},\"siteName\":{\"type\":\"string\",\"description\":\"The Netlify site slug (lowercase, hyphens, no spaces). This becomes sitename.netlify.app\"}},\"required\":[\"html\",\"siteName\"]}"
+      }
+    },
+    {
+      "id": "node-10-extract-result",
+      "name": "Extract Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1320, 300],
+      "parameters": {
+        "jsCode": "const agentOutput = $input.first().json.output || $input.first().json.text || '';\nconst prepData = $('Prepare Agent Input').first().json;\n\nconst urlMatch = agentOutput.match(/https:\\/\\/[a-z0-9-]+\\.netlify\\.app/i);\n\nif (!urlMatch) {\n  throw new Error('Agent did not return a Netlify URL. Output: ' + agentOutput.substring(0, 500));\n}\n\nreturn [{json: {\n  businessName: prepData.businessName,\n  netlifyUrl: urlMatch[0]\n}}];"
+      }
+    },
+    {
+      "id": "node-11-status-deployed",
+      "name": "Status: DEPLOYED + URL",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1540, 300],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {"__rl": true, "value": "1LbFulV5XzbCUHc1mn5uWo9Dt65T60fFJaH9yq4ZcvwY", "mode": "id"},
+        "sheetName": {"__rl": true, "value": "Pipeline test", "mode": "name"},
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Status": "DEPLOYED",
+            "Business Name": "={{ $json.businessName }}",
+            "Preview URL": "={{ $json.netlifyUrl }}"
+          },
+          "matchingColumns": ["Business Name"],
+          "schema": [
+            {"id": "Status", "displayName": "Status", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "Business Name", "displayName": "Business Name", "required": false, "defaultMatch": true, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "Preview URL", "displayName": "Preview URL", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": false}
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {"id": "7iTbVnNCOZlE1cJZ", "name": "Google Sheets account 2"}
+      }
+    },
+    {
+      "id": "node-12-error-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [880, 700],
+      "parameters": {}
+    },
+    {
+      "id": "node-13-extract-error",
+      "name": "Extract Error Info",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1100, 700],
+      "parameters": {
+        "jsCode": "const error = $input.first().json;\nlet businessName = '';\nlet errorNote = 'Unknown error';\n\ntry {\n  const runData = error.execution?.data?.resultData?.runData;\n  if (runData) {\n    const nodeNames = Object.keys(runData);\n    for (const nodeName of nodeNames) {\n      try {\n        const nodeOutput = runData[nodeName]?.[0]?.data?.main?.[0];\n        if (nodeOutput && nodeOutput.length > 0) {\n          const json = nodeOutput[0].json;\n          const name = json['Business Name'] || json.businessName || '';\n          if (name) {\n            businessName = String(name);\n            break;\n          }\n        }\n      } catch (e) {}\n    }\n  }\n  const errObj = error.execution?.error;\n  const failedNode = errObj?.node?.name || 'Unknown node';\n  const errMsg = errObj?.message || error.message || 'Unknown error';\n  errorNote = failedNode + ': ' + String(errMsg).substring(0, 200);\n} catch (e) {\n  errorNote = 'Error handler failed: ' + String(e.message).substring(0, 150);\n}\n\nreturn [{json: {businessName, errorNote}}];"
+      }
+    },
+    {
+      "id": "node-14-has-name",
+      "name": "Has Business Name?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1320, 700],
+      "parameters": {
+        "conditions": {
+          "options": {"caseSensitive": true, "leftValue": "", "typeValidation": "strict"},
+          "conditions": [{
+            "id": "cond-has-name",
+            "leftValue": "={{ $json.businessName }}",
+            "rightValue": "",
+            "operator": {"type": "string", "operation": "notEquals"}
+          }],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-15-status-error",
+      "name": "Status: ERROR + Notes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1540, 700],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {"__rl": true, "value": "1LbFulV5XzbCUHc1mn5uWo9Dt65T60fFJaH9yq4ZcvwY", "mode": "id"},
+        "sheetName": {"__rl": true, "value": "Pipeline test", "mode": "name"},
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Status": "ERROR",
+            "Business Name": "={{ $json.businessName }}",
+            "Notes": "={{ $json.errorNote }}"
+          },
+          "matchingColumns": ["Business Name"],
+          "schema": [
+            {"id": "Status", "displayName": "Status", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "Business Name", "displayName": "Business Name", "required": false, "defaultMatch": true, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "Notes", "displayName": "Notes", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": false}
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {"id": "7iTbVnNCOZlE1cJZ", "name": "Google Sheets account 2"}
+      }
+    }
+  ],
+  "connections": {
+    "Row Updated in Pipeline": {
+      "main": [[{"node": "Filter: Status = GO", "type": "main", "index": 0}]]
+    },
+    "Filter: Status = GO": {
+      "main": [
+        [{"node": "First Row Only", "type": "main", "index": 0}],
+        []
+      ]
+    },
+    "First Row Only": {
+      "main": [[{"node": "Status: PROCESSING", "type": "main", "index": 0}]]
+    },
+    "Status: PROCESSING": {
+      "main": [[{"node": "Prepare Agent Input", "type": "main", "index": 0}]]
+    },
+    "Prepare Agent Input": {
+      "main": [[{"node": "AI Website Agent", "type": "main", "index": 0}]]
+    },
+    "Claude Opus": {
+      "ai_languageModel": [[{"node": "AI Website Agent", "type": "ai_languageModel", "index": 0}]]
+    },
+    "Research Website": {
+      "ai_tool": [[{"node": "AI Website Agent", "type": "ai_tool", "index": 0}]]
+    },
+    "Deploy to Netlify": {
+      "ai_tool": [[{"node": "AI Website Agent", "type": "ai_tool", "index": 0}]]
+    },
+    "AI Website Agent": {
+      "main": [[{"node": "Extract Result", "type": "main", "index": 0}]]
+    },
+    "Extract Result": {
+      "main": [[{"node": "Status: DEPLOYED + URL", "type": "main", "index": 0}]]
+    },
+    "Error Trigger": {
+      "main": [[{"node": "Extract Error Info", "type": "main", "index": 0}]]
+    },
+    "Extract Error Info": {
+      "main": [[{"node": "Has Business Name?", "type": "main", "index": 0}]]
+    },
+    "Has Business Name?": {
+      "main": [
+        [{"node": "Status: ERROR + Notes", "type": "main", "index": 0}],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "CG9Vk28x3HvSBrXM"
+  }
+}
